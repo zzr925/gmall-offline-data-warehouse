@@ -1,6 +1,6 @@
 #!/bin/bash
 
-APP=gmall26
+APP=gmall
 
 # 如果是输入的日期按照取输入日期；如果没输入日期取当前时间的前一天
 if [ -n "$2" ] ;then

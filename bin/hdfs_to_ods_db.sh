@@ -1,7 +1,7 @@
 #!/bin/bash
 
 APP=gmall
-APP_DB=gmall26
+APP_DB=gmall
 
 if [ -n "$2" ] ;then
    do_date=$2

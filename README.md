@@ -9,6 +9,7 @@
 - 建立 ODS、DIM、DWD、DWS、ADS 五层 Hive 数仓，共 79 张外部表：31 张 ODS、9 张 DIM、10 张 DWD、13 张 DWS、16 张 ADS。
 - 通过 Shell 脚本实现数据采集、分层加工与 ADS 报表导出；脚本支持使用 DataX 将业务数据写入 HDFS，并将 ADS 结果导出至 MySQL 报表库。
 - 使用 DolphinScheduler 将链路拆分为 10 个 Shell 节点并配置依赖关系，具体设计见 [工作流说明](docs/dolphinscheduler-workflow.md)。
+- 将全量业务数据、增量业务数据和行为日志分开处理，采集边界与验证要求见 [采集设计](docs/ingestion-design.md)。
 - 输出渠道流量、用户留存、行为漏斗、省份交易、品牌复购、优惠券使用等 ADS 指标，代表性口径见 [指标字典](docs/metric-dictionary.md)。
 
 ## 数据链路
@@ -36,6 +37,7 @@ gmall-offline-data-warehouse/
 ├── bin/                         # 数据采集、分层加工、导出脚本
 └── docs/
     ├── dolphinscheduler-workflow.md  # 调度 DAG 与节点说明
+    ├── ingestion-design.md            # 数据采集设计与边界
     ├── metric-dictionary.md          # 代表性 ADS 指标口径
     ├── evidence.md                   # 运行证据索引
     └── images/                       # 脱敏后的验证截图
