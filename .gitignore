@@ -1,0 +1,11 @@
+# 本地 IDE、临时文件及运行日志
+.idea/
+.vscode/
+*.log
+*.tmp
+*.bak
+__pycache__/
+
+# DataX 运行时日志和临时配置
+logs/
+output/
