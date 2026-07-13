@@ -4,6 +4,9 @@
 *.log
 *.tmp
 *.bak
+*.pid
+*.swp
+.env
 __pycache__/
 
 # DataX 运行时日志和临时配置
