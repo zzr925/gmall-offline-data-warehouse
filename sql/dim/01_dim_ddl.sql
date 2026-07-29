@@ -1,4 +1,6 @@
 
+USE ${hivevar:app};
+
 DROP TABLE IF EXISTS dim_sku_full;
 CREATE EXTERNAL TABLE dim_sku_full
 (

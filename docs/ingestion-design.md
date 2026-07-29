@@ -1,6 +1,6 @@
 # 数据采集设计
 
-本文将项目中的采集脚本与数据仓库装载逻辑串联起来，说明全量业务数据、增量业务数据和用户行为日志的处理边界。环境中的 DataX、Maxwell 和 Flume 配置文件不在仓库中，因此本文只描述代码可追溯的行为，不将未保留的配置写成既成事实。
+本文将采集脚本和数仓装载逻辑串联起来，说明全量业务数据、增量业务数据和用户行为日志的处理边界。真实 DataX、Maxwell 和 Flume 配置文件不在仓库中，因此本文只描述代码和截图可追溯的行为，不将未保留的配置写成既成事实。
 
 ## 链路划分
 
@@ -13,20 +13,20 @@ flowchart LR
   hdfs_log --> ods_log["ods_log_inc"]
 ```
 
-`mysql_to_hdfs_full.sh`、`hdfs_to_ods_db.sh`、`hdfs_to_ods_log.sh` 是离线工作流中直接使用的脚本。`mysql_to_kafka_inc_init.sh` 和 `mxw.sh` 提供增量采集初始化与 Maxwell 进程管理；Kafka/Flume 的具体配置属于部署环境文件，未在本仓库提交。
+`mysql_to_hdfs_full.sh`、`hdfs_to_ods_db.sh` 和 `hdfs_to_ods_log.sh` 是离线工作流中直接使用的脚本。`mysql_to_kafka_inc_init.sh` 与 `mxw.sh` 用于初始化增量采集和管理 Maxwell；Kafka/Flume 的具体配置属于部署环境文件，未提交到仓库。
 
 ## 全量业务数据
 
 入口脚本：[mysql_to_hdfs_full.sh](../bin/mysql_to_hdfs_full.sh)
 
-- 按表调用 DataX 导入任务，使用 `all` 参数时依次执行商品、活动、地区、SKU 等 17 张全量表的导入。
-- DataX 任务通过 `targetdir` 参数写入以业务日期分区的路径，例如 `/origin_data/gmall/db/sku_info_full/${dt}`。
+- 按表调用 DataX 导入任务；使用 `all` 参数时依次导入商品、活动、地区、SKU 等 17 张全量表。
+- DataX 任务通过 `targetdir` 写入按业务日期分区的路径，例如 `/origin_data/gmall/db/sku_info_full/${dt}`。
 - 脚本只引用部署环境中的 `/opt/module/datax/job/import/*.json`，因此 JSON 的字段映射、连接信息和写入模式不应凭空补入仓库。
 
 对应的 ODS 装载脚本：[hdfs_to_ods_db.sh](../bin/hdfs_to_ods_db.sh)
 
-- 针对每张 ODS 表先执行 `hadoop fs -test -e`，只有原始目录存在时才拼接 `LOAD DATA INPATH ... OVERWRITE` 语句。
-- `all` 同时覆盖全量表和增量表的 ODS 装载；缺失目录会被跳过，因此补数或排障时应额外检查各个源路径和 Hive 分区数量。
+- 针对每张 ODS 表先执行 `hadoop fs -test -e`，只有原始目录存在时才执行 `LOAD DATA INPATH ... OVERWRITE`。
+- `all` 同时覆盖全量表和增量表的 ODS 装载；目录缺失时会被跳过，因此补数或排障时应额外检查源路径和 Hive 分区数量。
 
 ## 增量业务数据
 
@@ -34,7 +34,7 @@ flowchart LR
 
 - 脚本使用 `maxwell-bootstrap` 对 `cart_info`、订单、支付、退款、用户等 13 张增量表执行初始化。
 - [mxw.sh](../bin/mxw.sh) 提供 Maxwell 的 `start`、`stop`、`restart` 管理入口，读取部署环境中的 `config.properties`。
-- 增量消息进入 Kafka、再由 Flume 落盘到 HDFS 的具体 Topic、消费组和落盘配置不在仓库中，不能据此声称所有增量链路已完成端到端验证。
+- 增量消息进入 Kafka、再由 Flume 落盘到 HDFS 的 Topic、消费组和落盘配置未提交到仓库，不能据此宣称全部增量链路已完成端到端验证。
 
 ## 用户行为日志
 

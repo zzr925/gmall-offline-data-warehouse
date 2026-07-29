@@ -1,44 +1,35 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-MAXWELL_HOME=/opt/module/maxwell
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
 
-status_maxwell(){
-    result=`ps -ef | grep com.zendesk.maxwell.Maxwell | grep -v grep | wc -l`
-    return $result
+is_running() {
+  pgrep -f 'com.zendesk.maxwell.Maxwell' >/dev/null
 }
 
-
-start_maxwell(){
-    status_maxwell
-    if [[ $? -lt 1 ]]; then
-        echo "启动Maxwell"
-        $MAXWELL_HOME/bin/maxwell --config $MAXWELL_HOME/config.properties --daemon
+case "${1:-}" in
+  start)
+    if is_running; then
+      echo 'Maxwell is already running'
     else
-        echo "Maxwell正在运行"
+      "${MAXWELL_HOME}/bin/maxwell" --config "${MAXWELL_HOME}/config.properties" --daemon
     fi
-}
-
-
-stop_maxwell(){
-    status_maxwell
-    if [[ $? -gt 0 ]]; then
-        echo "停止Maxwell"
-        ps -ef | grep com.zendesk.maxwell.Maxwell | grep -v grep | awk '{print $2}' | xargs kill -9
+    ;;
+  stop)
+    if is_running; then
+      pkill -f 'com.zendesk.maxwell.Maxwell'
     else
-        echo "Maxwell未在运行"
+      echo 'Maxwell is not running'
     fi
-}
-
-
-case $1 in
-    start )
-        start_maxwell
     ;;
-    stop )
-        stop_maxwell
+  restart)
+    bash "$0" stop
+    bash "$0" start
     ;;
-    restart )
-       stop_maxwell
-       start_maxwell
+  *)
+    echo "Usage: $0 <start|stop|restart>" >&2
+    exit 64
     ;;
 esac

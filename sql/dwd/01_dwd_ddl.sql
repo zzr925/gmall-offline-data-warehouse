@@ -1,4 +1,6 @@
 
+USE ${hivevar:app};
+
 DROP TABLE IF EXISTS dwd_trade_cart_add_inc;
 CREATE EXTERNAL TABLE dwd_trade_cart_add_inc
 (

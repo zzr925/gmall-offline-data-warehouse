@@ -1,0 +1,39 @@
+{
+  "job": {
+    "setting": {
+      "speed": { "channel": 1 },
+      "errorLimit": { "record": 0, "percentage": 0.0 }
+    },
+    "content": [
+      {
+        "reader": {
+          "name": "mysqlreader",
+          "parameter": {
+            "username": "__MYSQL_USER__",
+            "password": "__MYSQL_PASSWORD__",
+            "column": ["id"],
+            "connection": [
+              {
+                "table": ["__SOURCE_TABLE__"],
+                "jdbcUrl": ["jdbc:mysql://__MYSQL_HOST__:3306/gmall?useSSL=false&characterEncoding=utf8"]
+              }
+            ]
+          }
+        },
+        "writer": {
+          "name": "hdfswriter",
+          "parameter": {
+            "defaultFS": "hdfs://__NAMENODE_HOST__:8020",
+            "fileType": "text",
+            "path": "${targetdir}",
+            "fileName": "__SOURCE_TABLE__",
+            "column": [{ "name": "id", "type": "string" }],
+            "writeMode": "nonConflict",
+            "fieldDelimiter": "\\t",
+            "compress": "GZIP"
+          }
+        }
+      }
+    ]
+  }
+}

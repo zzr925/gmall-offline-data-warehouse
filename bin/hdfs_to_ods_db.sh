@@ -1,120 +1,49 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-APP=gmall
-APP_DB=gmall
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
 
-if [ -n "$2" ] ;then
-   do_date=$2
-else 
-   do_date=`date -d '-1 day' +%F`
-fi
+readonly ODS_TABLES=(
+  ods_activity_info_full ods_activity_rule_full ods_base_category1_full ods_base_category2_full
+  ods_base_category3_full ods_base_dic_full ods_base_province_full ods_base_region_full
+  ods_base_trademark_full ods_cart_info_full ods_coupon_info_full ods_sku_attr_value_full
+  ods_sku_info_full ods_sku_sale_attr_value_full ods_spu_info_full ods_promotion_pos_full
+  ods_promotion_refer_full ods_cart_info_inc ods_comment_info_inc ods_coupon_use_inc
+  ods_favor_info_inc ods_order_detail_inc ods_order_detail_activity_inc ods_order_detail_coupon_inc
+  ods_order_info_inc ods_order_refund_info_inc ods_order_status_log_inc ods_payment_info_inc
+  ods_refund_payment_inc ods_user_info_inc
+)
 
-load_data(){
-    sql=""
-    for i in $*; do
-        #判断路径是否存在
-        hadoop fs -test -e /origin_data/$APP/db/${i:4}/$do_date
-        #路径存在方可装载数据
-        if [[ $? = 0 ]]; then
-            sql=$sql"load data inpath '/origin_data/$APP/db/${i:4}/$do_date' OVERWRITE into table ${APP_DB}.$i partition(dt='$do_date');"
-        fi
-    done
-    hive -e "$sql"
+load_table() {
+  local table="$1"
+  local do_date="$2"
+  local source_name="${table#ods_}"
+  local input_dir="${HDFS_ORIGIN_ROOT}/db/${source_name}/${do_date}"
+
+  if ! "${HADOOP_BIN}" fs -test -e "${input_dir}"; then
+    echo "[Skip] source directory is not available: ${input_dir}" >&2
+    return
+  fi
+
+  echo "[ODS load] ${input_dir} -> ${APP_DB}.${table} (dt=${do_date})"
+  "${HIVE_BIN}" -e "LOAD DATA INPATH '${input_dir}' OVERWRITE INTO TABLE ${APP_DB}.${table} PARTITION(dt='${do_date}');"
 }
 
-case $1 in
-    "ods_activity_info_full")
-        load_data "ods_activity_info_full"
-    ;;
-    "ods_activity_rule_full")
-        load_data "ods_activity_rule_full"
-    ;;
-    "ods_base_category1_full")
-        load_data "ods_base_category1_full"
-    ;;
-    "ods_base_category2_full")
-        load_data "ods_base_category2_full"
-    ;;
-    "ods_base_category3_full")
-        load_data "ods_base_category3_full"
-    ;;
-    "ods_base_dic_full")
-        load_data "ods_base_dic_full"
-    ;;
-    "ods_base_province_full")
-        load_data "ods_base_province_full"
-    ;;
-    "ods_base_region_full")
-        load_data "ods_base_region_full"
-    ;;
-    "ods_base_trademark_full")
-        load_data "ods_base_trademark_full"
-    ;;
-    "ods_cart_info_full")
-        load_data "ods_cart_info_full"
-    ;;
-    "ods_coupon_info_full")
-        load_data "ods_coupon_info_full"
-    ;;
-    "ods_sku_attr_value_full")
-        load_data "ods_sku_attr_value_full"
-    ;;
-    "ods_sku_info_full")
-        load_data "ods_sku_info_full"
-    ;;
-    "ods_sku_sale_attr_value_full")
-        load_data "ods_sku_sale_attr_value_full"
-    ;;
-    "ods_spu_info_full")
-        load_data "ods_spu_info_full"
-    ;;
-    "ods_promotion_pos_full")
-        load_data "ods_promotion_pos_full"
-    ;;
-    "ods_promotion_refer_full")
-        load_data "ods_promotion_refer_full"
-    ;;
+selector="${1:-}"
+require_selector "${selector}"
+do_date="$(resolve_date "${2:-}")"
 
-    "ods_cart_info_inc")
-        load_data "ods_cart_info_inc"
-    ;;
-    "ods_comment_info_inc")
-        load_data "ods_comment_info_inc"
-    ;;
-    "ods_coupon_use_inc")
-        load_data "ods_coupon_use_inc"
-    ;;
-    "ods_favor_info_inc")
-        load_data "ods_favor_info_inc"
-    ;;
-    "ods_order_detail_inc")
-        load_data "ods_order_detail_inc"
-    ;;
-    "ods_order_detail_activity_inc")
-        load_data "ods_order_detail_activity_inc"
-    ;;
-    "ods_order_detail_coupon_inc")
-        load_data "ods_order_detail_coupon_inc"
-    ;;
-    "ods_order_info_inc")
-        load_data "ods_order_info_inc"
-    ;;
-    "ods_order_refund_info_inc")
-        load_data "ods_order_refund_info_inc"
-    ;;
-    "ods_order_status_log_inc")
-        load_data "ods_order_status_log_inc"
-    ;;
-    "ods_payment_info_inc")
-        load_data "ods_payment_info_inc"
-    ;;
-    "ods_refund_payment_inc")
-        load_data "ods_refund_payment_inc"
-    ;;
-    "ods_user_info_inc")
-        load_data "ods_user_info_inc"
-    ;;
-    "all")
-        load_data "ods_activity_info_full" "ods_activity_rule_full" "ods_base_category1_full" "ods_base_category2_full" "ods_base_category3_full" "ods_base_dic_full" "ods_base_province_full" "ods_base_region_full" "ods_base_trademark_full" "ods_cart_info_full" "ods_coupon_info_full" "ods_sku_attr_value_full" "ods_sku_info_full" "ods_sku_sale_attr_value_full" "ods_spu_info_full" "ods_promotion_pos_full" "ods_promotion_refer_full" "ods_cart_info_inc" "ods_comment_info_inc" "ods_coupon_use_inc" "ods_favor_info_inc" "ods_order_detail_inc" "ods_order_detail_activity_inc" "ods_order_detail_coupon_inc" "ods_order_info_inc" "ods_order_refund_info_inc" "ods_order_status_log_inc" "ods_payment_info_inc" "ods_refund_payment_inc" "ods_user_info_inc"
-    ;;
-esac
+if [[ "${selector}" == "all" ]]; then
+  for table in "${ODS_TABLES[@]}"; do
+    load_table "${table}" "${do_date}"
+  done
+else
+  valid=false
+  for table in "${ODS_TABLES[@]}"; do
+    [[ "${table}" == "${selector}" ]] && valid=true
+  done
+  "${valid}" || { echo "Unknown ODS table: ${selector}" >&2; exit 64; }
+  load_table "${selector}" "${do_date}"
+fi

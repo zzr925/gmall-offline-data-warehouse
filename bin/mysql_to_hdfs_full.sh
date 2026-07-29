@@ -1,104 +1,51 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-DATAX_HOME=/opt/module/datax
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
 
-# 如果传入日期则do_date等于传入的日期，否则等于前一天日期
-if [ -n "$2" ] ;then
-    do_date=$2
+readonly FULL_TABLES=(
+  activity_info activity_rule base_category1 base_category2 base_category3 base_dic
+  base_province base_region base_trademark cart_info coupon_info sku_attr_value sku_info
+  sku_sale_attr_value spu_info promotion_pos promotion_refer
+)
+
+reset_target_dir() {
+  local target_dir="$1"
+  case "${target_dir}" in
+    "${HDFS_ORIGIN_ROOT}"/*) ;;
+    *) echo "Refusing to reset a path outside HDFS_ORIGIN_ROOT: ${target_dir}" >&2; exit 64 ;;
+  esac
+  "${HADOOP_BIN}" fs -rm -r -f "${target_dir}" >/dev/null 2>&1 || true
+  "${HADOOP_BIN}" fs -mkdir -p "${target_dir}"
+}
+
+import_table() {
+  local table="$1"
+  local do_date="$2"
+  local target_dir="${HDFS_ORIGIN_ROOT}/db/${table}_full/${do_date}"
+  local job_file="${DATAX_IMPORT_DIR}/${GMALL_SOURCE_DB}.${table}.json"
+
+  [[ -f "${job_file}" ]] || { echo "Missing DataX import job: ${job_file}" >&2; exit 66; }
+  reset_target_dir "${target_dir}"
+  echo "[DataX import] ${table} -> ${target_dir}"
+  "${PYTHON_BIN}" "${DATAX_HOME}/bin/datax.py" -p "-Dtargetdir=${target_dir}" "${job_file}"
+}
+
+selector="${1:-}"
+require_selector "${selector}"
+do_date="$(resolve_date "${2:-}")"
+
+if [[ "${selector}" == "all" ]]; then
+  for table in "${FULL_TABLES[@]}"; do
+    import_table "${table}" "${do_date}"
+  done
 else
-    do_date=`date -d "-1 day" +%F`
+  valid=false
+  for table in "${FULL_TABLES[@]}"; do
+    [[ "${table}" == "${selector}" ]] && valid=true
+  done
+  "${valid}" || { echo "Unknown full-load table: ${selector}" >&2; exit 64; }
+  import_table "${selector}" "${do_date}"
 fi
-
-#处理目标路径，此处的处理逻辑是，如果目标路径不存在，则创建；若存在，则清空，目的是保证同步任务可重复执行
-handle_targetdir() {
-  hadoop fs -test -e $1
-  if [[ $? -eq 1 ]]; then
-    echo "路径$1不存在，正在创建......"
-    hadoop fs -mkdir -p $1
-  else
-    echo "路径$1已经存在"
-    
-  fi
-}
-
-#数据同步
-import_data() {
-  datax_config=$1
-  target_dir=$2
-
-  handle_targetdir $target_dir
-  python $DATAX_HOME/bin/datax.py -p"-Dtargetdir=$target_dir" $datax_config
-}
-
-case $1 in
-"activity_info")
-  import_data /opt/module/datax/job/import/gmall.activity_info.json /origin_data/gmall/db/activity_info_full/$do_date
-  ;;
-"activity_rule")
-  import_data /opt/module/datax/job/import/gmall.activity_rule.json /origin_data/gmall/db/activity_rule_full/$do_date
-  ;;
-"base_category1")
-  import_data /opt/module/datax/job/import/gmall.base_category1.json /origin_data/gmall/db/base_category1_full/$do_date
-  ;;
-"base_category2")
-  import_data /opt/module/datax/job/import/gmall.base_category2.json /origin_data/gmall/db/base_category2_full/$do_date
-  ;;
-"base_category3")
-  import_data /opt/module/datax/job/import/gmall.base_category3.json /origin_data/gmall/db/base_category3_full/$do_date
-  ;;
-"base_dic")
-  import_data /opt/module/datax/job/import/gmall.base_dic.json /origin_data/gmall/db/base_dic_full/$do_date
-  ;;
-"base_province")
-  import_data /opt/module/datax/job/import/gmall.base_province.json /origin_data/gmall/db/base_province_full/$do_date
-  ;;
-"base_region")
-  import_data /opt/module/datax/job/import/gmall.base_region.json /origin_data/gmall/db/base_region_full/$do_date
-  ;;
-"base_trademark")
-  import_data /opt/module/datax/job/import/gmall.base_trademark.json /origin_data/gmall/db/base_trademark_full/$do_date
-  ;;
-"cart_info")
-  import_data /opt/module/datax/job/import/gmall.cart_info.json /origin_data/gmall/db/cart_info_full/$do_date
-  ;;
-"coupon_info")
-  import_data /opt/module/datax/job/import/gmall.coupon_info.json /origin_data/gmall/db/coupon_info_full/$do_date
-  ;;
-"sku_attr_value")
-  import_data /opt/module/datax/job/import/gmall.sku_attr_value.json /origin_data/gmall/db/sku_attr_value_full/$do_date
-  ;;
-"sku_info")
-  import_data /opt/module/datax/job/import/gmall.sku_info.json /origin_data/gmall/db/sku_info_full/$do_date
-  ;;
-"sku_sale_attr_value")
-  import_data /opt/module/datax/job/import/gmall.sku_sale_attr_value.json /origin_data/gmall/db/sku_sale_attr_value_full/$do_date
-  ;;
-"spu_info")
-  import_data /opt/module/datax/job/import/gmall.spu_info.json /origin_data/gmall/db/spu_info_full/$do_date
-  ;;
-"promotion_pos")
-  import_data /opt/module/datax/job/import/gmall.promotion_pos.json /origin_data/gmall/db/promotion_pos_full/$do_date
-  ;;
-"promotion_refer")
-  import_data /opt/module/datax/job/import/gmall.promotion_refer.json /origin_data/gmall/db/promotion_refer_full/$do_date
-  ;;
-"all")
-  import_data /opt/module/datax/job/import/gmall.activity_info.json /origin_data/gmall/db/activity_info_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.activity_rule.json /origin_data/gmall/db/activity_rule_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_category1.json /origin_data/gmall/db/base_category1_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_category2.json /origin_data/gmall/db/base_category2_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_category3.json /origin_data/gmall/db/base_category3_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_dic.json /origin_data/gmall/db/base_dic_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_province.json /origin_data/gmall/db/base_province_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_region.json /origin_data/gmall/db/base_region_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.base_trademark.json /origin_data/gmall/db/base_trademark_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.cart_info.json /origin_data/gmall/db/cart_info_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.coupon_info.json /origin_data/gmall/db/coupon_info_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.sku_attr_value.json /origin_data/gmall/db/sku_attr_value_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.sku_info.json /origin_data/gmall/db/sku_info_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.sku_sale_attr_value.json /origin_data/gmall/db/sku_sale_attr_value_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.spu_info.json /origin_data/gmall/db/spu_info_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.promotion_pos.json /origin_data/gmall/db/promotion_pos_full/$do_date
-  import_data /opt/module/datax/job/import/gmall.promotion_refer.json /origin_data/gmall/db/promotion_refer_full/$do_date
-  ;;
-esac
