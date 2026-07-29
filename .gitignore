@@ -7,6 +7,9 @@
 *.pid
 *.swp
 .env
+conf/project.env
+conf/datax/**/*.json
+!conf/datax/**/*.example.json
 __pycache__/
 
 # DataX 运行时日志和临时配置

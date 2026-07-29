@@ -1,4 +1,6 @@
 
+USE ${hivevar:app};
+
 DROP TABLE IF EXISTS dws_trade_user_sku_order_1d;
 CREATE EXTERNAL TABLE dws_trade_user_sku_order_1d
 (
@@ -94,7 +96,7 @@ CREATE EXTERNAL TABLE dws_tool_user_coupon_coupon_used_1d
     `coupon_type_code` STRING COMMENT '优惠券类型编码',
     `coupon_type_name` STRING COMMENT '优惠券类型名称',
     `benefit_rule`     STRING COMMENT '优惠规则',
-    `used_count_1d`    STRING COMMENT '使用(支付)次数'
+    `used_count_1d`    BIGINT COMMENT '使用(支付)次数'
 ) COMMENT '工具域用户优惠券粒度优惠券使用(支付)最近1日汇总表'
     PARTITIONED BY (`dt` STRING)
     STORED AS ORC
@@ -169,7 +171,7 @@ CREATE EXTERNAL TABLE dws_trade_user_sku_order_nd
     `category3_name`             STRING COMMENT '三级品类名称',
     `tm_id`                       STRING COMMENT '品牌ID',
     `tm_name`                     STRING COMMENT '品牌名称',
-    `order_count_7d`             STRING COMMENT '最近7日下单次数',
+    `order_count_7d`             BIGINT COMMENT '最近7日下单次数',
     `order_num_7d`               BIGINT COMMENT '最近7日下单件数',
     `order_original_amount_7d`   DECIMAL(16, 2) COMMENT '最近7日下单原始金额',
     `activity_reduce_amount_7d`  DECIMAL(16, 2) COMMENT '最近7日活动优惠金额',

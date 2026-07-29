@@ -1,6 +1,6 @@
-# 项目证据索引
+# 验证记录
 
-本目录中的截图用于帮助代码审阅者快速定位项目的部署、数据落盘和结果验证证据。截图反映的是测试环境在采集时的状态，不替代可复现的任务日志或数据质量校验。
+本目录中的截图用于说明项目的部署、数据落盘和结果验证情况。截图反映的是测试环境在运行时的状态，不替代可复现的任务日志或数据质量校验。
 
 | 文件 | 可验证内容 | 关联代码或文档 | 说明 |
 | --- | --- | --- | --- |
@@ -12,12 +12,12 @@
 | [06-mysql-report-verification.png](images/06-mysql-report-verification.png) | `ads_order_by_province` 的 MySQL 报表表查询结果 | `bin/hdfs_to_mysql.sh` | `gmall_report` 中存在该表，截图展示了 `2022-06-08` 的 10 条查询结果。 |
 | [07-dolphinscheduler-workflow.png](images/07-dolphinscheduler-workflow.png) | 10 个 Shell 节点及 DAG 依赖 | [工作流说明](dolphinscheduler-workflow.md) | 展示任务编排定义，不等同于某次全链路全绿运行。 |
 
-## 建议的复核顺序
+## 复核方式
 
-1. 阅读 [工作流说明](dolphinscheduler-workflow.md)，确认节点顺序与脚本一致。
+1. 阅读[工作流说明](dolphinscheduler-workflow.md)，确认节点顺序与脚本一致。
 2. 查看 HDFS 原始数据和 ADS 目录截图，确认输入路径与 ADS 目录结构存在。
 3. 查看 DataX 与 MySQL 截图，确认 `ads_order_by_province` 的报表导出链路有关键结果证据。
-4. 如需复现，按 README 的建表和运行顺序在具备相应组件的环境中执行，并以任务退出码、Hive 分区和 MySQL 查询结果为最终判定依据。
+4. 重新复现时，按 README 的建表和运行顺序在具备相应组件的环境中执行，并以任务退出码、Hive 分区和 MySQL 查询结果作为最终判定依据。
 
 ## 不纳入仓库的材料
 

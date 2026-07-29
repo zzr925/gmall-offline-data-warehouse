@@ -1,4 +1,6 @@
 
+USE ${hivevar:app};
+
 DROP TABLE IF EXISTS ods_log_inc;
 CREATE EXTERNAL TABLE ods_log_inc
 (
@@ -38,7 +40,7 @@ CREATE EXTERNAL TABLE ods_log_inc
     `err` STRUCT<error_code:BIGINT,
             msg:STRING> COMMENT '错误信息',
     `ts` BIGINT  COMMENT '时间戳'
-) COMMENT '活动信息表'
+) COMMENT '用户行为日志增量表'
     PARTITIONED BY (`dt` STRING)
     ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.JsonSerDe'
 LOCATION '/warehouse/gmall/ods/ods_log_inc/'

@@ -1,17 +1,17 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# 定义变量方便修改
-APP=gmall
-APP_DB=gmall
-# 如果是输入的日期按照取输入日期；如果没输入日期取当前时间的前一天
-if [ -n "$1" ] ;then
-   do_date=$1
-else
-   do_date=`date -d "-1 day" +%F`
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+
+do_date="$(resolve_date "${1:-}")"
+input_dir="${HDFS_ORIGIN_ROOT}/log/topic_log/${do_date}"
+
+if ! "${HADOOP_BIN}" fs -test -e "${input_dir}"; then
+  echo "Missing behavior-log directory: ${input_dir}" >&2
+  exit 66
 fi
 
-echo ================== 日志日期为 $do_date ==================
-sql="
-load data inpath '/origin_data/$APP/log/topic_log/$do_date' into table ${APP_DB}.ods_log_inc partition(dt='$do_date');
-"
-hive -e "$sql"
+echo "[ODS log load] ${input_dir} -> ${APP_DB}.ods_log_inc (dt=${do_date})"
+"${HIVE_BIN}" -e "LOAD DATA INPATH '${input_dir}' OVERWRITE INTO TABLE ${APP_DB}.ods_log_inc PARTITION(dt='${do_date}');"

@@ -1,4 +1,6 @@
 
+USE ${hivevar:app};
+
 DROP TABLE IF EXISTS ads_traffic_stats_by_channel;
 CREATE EXTERNAL TABLE ads_traffic_stats_by_channel
 (

@@ -1,0 +1,38 @@
+{
+  "job": {
+    "setting": {
+      "speed": { "channel": 1 },
+      "errorLimit": { "record": 0, "percentage": 0.0 }
+    },
+    "content": [
+      {
+        "reader": {
+          "name": "hdfsreader",
+          "parameter": {
+            "defaultFS": "hdfs://__NAMENODE_HOST__:8020",
+            "path": "${exportdir}",
+            "fileType": "text",
+            "column": [{ "index": 0, "type": "string" }],
+            "fieldDelimiter": "\\t",
+            "compress": "GZIP"
+          }
+        },
+        "writer": {
+          "name": "mysqlwriter",
+          "parameter": {
+            "username": "__REPORT_USER__",
+            "password": "__REPORT_PASSWORD__",
+            "column": ["__TARGET_COLUMN__"],
+            "connection": [
+              {
+                "table": ["__ADS_TABLE__"],
+                "jdbcUrl": "jdbc:mysql://__REPORT_HOST__:3306/gmall_report?useSSL=false&characterEncoding=utf8"
+              }
+            ],
+            "writeMode": "replace"
+          }
+        }
+      }
+    ]
+  }
+}
