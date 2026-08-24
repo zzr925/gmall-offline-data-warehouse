@@ -1,104 +1,123 @@
-# Gmall Offline Data Warehouse
+# GMall 离线数仓
 
-基于 Hive 构建的电商离线数据仓库个人开发项目。项目以 MySQL 业务数据和用户行为日志为输入，使用 ODS、DIM、DWD、DWS、ADS 五层模型完成采集、分层加工、指标产出与 MySQL 报表导出。
+这是一个基于 Hive 的电商离线数仓项目。项目把 MySQL 业务库和用户行为日志加工成分层数据，并将 ADS 层结果导出到 MySQL 报表库。
 
+仓库重点放在三件事上：
 
-## 项目概述
+- 用 ODS、DIM、DWD、DWS、ADS 组织表和 SQL；
+- 用 Shell 脚本统一处理日期、任务选择和执行顺序；
+- 用配置模板、质量检查 SQL 和运行文档说明部署边界。
 
-项目实现离线数仓主链路，并将 Hive SQL 从 Shell 脚本中拆分为独立文件，补充配置模板、运行入口、数据质量校验和项目文档，以清晰呈现分层建模、调度依赖和指标口径。
+项目不是完整的集群安装包。Hadoop、Hive、Kafka、Flume、Maxwell、DataX 和 DolphinScheduler 需要提前部署，真实连接信息和 DataX 作业也由部署环境提供。
 
-## 项目能力
-
-- 建立 79 张 Hive 外部表：ODS 31 张、DIM 9 张、DWD 10 张、DWS 13 张、ADS 16 张。
-- 将 65 个 Hive DML 任务按初始化、日常任务、主题域和目标表拆分；Shell 仅负责日期参数、任务选择和调度调用。
-- 覆盖全量业务数据导入、增量业务数据落盘、日志装载、分层加工、ADS 导出和补数流程。
-- 提供核心表行数、DWD 主键/金额完整性、DWS 与 ADS 省份交易金额对账三类检查 SQL。
-- 提供 DolphinScheduler 的 10 节点 Shell DAG 复建清单，以及 DataX 脱敏配置模板。
-
-## 数据链路
+## 处理链路
 
 ```mermaid
 flowchart LR
-  mysql["MySQL 业务库"] --> full["DataX 全量同步"] --> hdfs_db["HDFS 原始业务数据"]
-  mysql --> maxwell["Maxwell 增量采集"] --> kafka["Kafka"] --> flume_db["Flume"] --> hdfs_db
-  app_log["用户行为日志"] --> flume_log["Flume"] --> kafka --> flume_log_hdfs["Flume"] --> hdfs_log["HDFS 日志"]
-  hdfs_db --> ods["ODS"]
-  hdfs_log --> ods
+  mysql["MySQL 业务库"] -->|DataX 全量| origin_db["HDFS 原始业务目录"]
+  mysql -->|Maxwell 增量| kafka["Kafka"]
+  kafka -->|Flume| origin_db
+  log["用户行为日志"] -->|Flume| kafka
+  kafka -->|Flume| origin_log["HDFS 日志目录"]
+  origin_db --> ods["ODS"]
+  origin_log --> ods
   ods --> dim["DIM"]
   ods --> dwd["DWD"]
   dim --> dws["DWS"]
   dwd --> dws
-  dws --> ads["ADS"] --> datax_out["DataX"] --> report["MySQL 报表库"]
+  dws --> ads["ADS"]
+  ads -->|DataX| report["MySQL 报表库"]
 ```
 
-## 目录结构
+### 分层职责
+
+| 层 | 作用 | 示例 |
+| --- | --- | --- |
+| ODS | 按日期接收业务原始数据和 JSON 日志 | `ods_order_info_inc`、`ods_log_inc` |
+| DIM | 形成商品、地区、活动、优惠券和用户等维度 | `dim_sku_full`、`dim_user_zip` |
+| DWD | 清洗并拆分交易、流量、用户、互动明细 | `dwd_trade_order_detail_inc` |
+| DWS | 按用户、商品、省份、会话等粒度汇总 | `dws_trade_user_order_1d` |
+| ADS | 产出报表和分析使用的指标结果 | `ads_order_by_province` |
+
+当前 DDL 共定义 79 张外部表：ODS 31 张、DIM 9 张、DWD 10 张、DWS 13 张、ADS 16 张。SQL 目录包含 74 个文件，其中 6 个用于建库或建表，其余为分层加工和质量检查 SQL。
+
+## 目录
 
 ```text
-gmall-offline-data-warehouse/
-├── bin/                         # 参数校验、数据同步、任务编排与质量核验
-│   ├── bootstrap_schema.sh       # 创建 gmall 库及五层表
-│   ├── run_initial_load.sh       # 初始化链路
-│   ├── run_daily.sh              # 日常链路
-│   ├── run_backfill.sh           # 日期范围补数
-│   └── verify.sh                 # Hive 数据质量检查
-├── conf/
-│   ├── project.env.example       # 脱敏环境变量模板
-│   └── datax/                    # DataX 作业模板，不含真实凭据
-├── sql/
-│   ├── 00_database.sql           # Hive 数据库初始化
-│   ├── ods|dim|dwd|dws|ads/      # DDL 与独立 DML 任务
-│   └── checks/                   # 行数、完整性与对账检查
-└── docs/                         # 架构、配置、运行、调度、指标与证据说明
+bin/
+├── bootstrap_schema.sh       建库、建表
+├── run_initial_load.sh       首次初始化
+├── run_daily.sh              单日处理
+├── run_backfill.sh           日期范围补数
+├── run_sql.sh                执行指定层的 SQL
+├── hdfs_to_mysql.sh          ADS 导出到 MySQL
+└── verify.sh                 质量检查
+conf/
+├── project.env.example       环境变量模板
+└── datax/                    DataX 脱敏模板
+sql/
+├── 00_database.sql           Hive 数据库初始化
+├── ods/ dim/ dwd/ dws/ ads/  各层 DDL 和 DML
+└── checks/                   行数、完整性、对账检查
+docs/                         配置、运行、血缘、指标和证据说明
 ```
 
-## 快速开始
+## 快速运行
 
-完整步骤见[运行指南](docs/execution-guide.md)。以下命令适用于已安装并配置 Hadoop、Hive、DataX，且增量采集与行为日志已落盘到对应 HDFS 目录的环境。
+以下命令应在已经安装 Hadoop、Hive、DataX 的 Linux 环境执行。运行前必须准备好增量业务数据和行为日志对应的 HDFS 目录。
 
 ```bash
-# 1. 创建环境私有配置，不要提交该文件
 cp conf/project.env.example conf/project.env
+# 按部署环境修改 conf/project.env
 
-# 2. 首次建库建表
 bash bin/bootstrap_schema.sh
-
-# 3. 首次初始化某个业务日期
 bash bin/run_initial_load.sh 2022-06-08
 
-# 4. 日常任务。未传日期时默认处理前一天
+# 日常处理；不传日期时默认处理前一天
 bash bin/run_daily.sh 2022-06-09
 
-# 5. 日期范围补数，导出仅在全部日期处理完成后执行一次
+# 补数；所有日期完成后才统一导出报表库
 bash bin/run_backfill.sh 2022-06-01 2022-06-07
 ```
 
-## SQL 组织与执行
+首次运行和日常运行的前置条件、目录约定及失败处理见[运行指南](docs/execution-guide.md)。
 
-每个 DML 文件均使用 Hive 变量 `app` 和 `dt`，例如：
+## 常用入口
 
 ```bash
+# 执行一张 DWD SQL
 bash bin/run_sql.sh dwd daily dwd_trade_order_detail_inc 2022-06-09
+
+# 执行 ADS 层全部 SQL
+bash bin/dws_to_ads.sh all 2022-06-09
+
+# 只做 Hive 质量检查
+bash bin/verify.sh 2022-06-09
+
+# 补数期间跳过 MySQL 导出
+GMALL_SKIP_EXPORT=1 bash bin/run_daily.sh 2022-06-09
 ```
 
-等价的 SQL 位于 `sql/dwd/daily/dwd_trade_order_detail_inc.sql`。全量执行某一层时使用 `all`，如：
+所有 DML 都通过 `--hivevar app` 和 `--hivevar dt` 接收库名、业务日期。单个 SQL 文件的路径和脚本参数保持一致，例如 `sql/dwd/daily/dwd_trade_order_detail_inc.sql`。
 
-```bash
-bash bin/ods_to_dwd.sh all 2022-06-09
-```
+## 文档
 
-## 文档导航
+- [运行指南](docs/execution-guide.md)：首次初始化、日跑、补数和排障。
+- [配置指南](docs/configuration.md)：环境变量、HDFS 路径和 DataX 模板。
+- [数据采集设计](docs/ingestion-design.md)：全量、增量和日志的边界。
+- [数据血缘](docs/data-lineage.md)：五层模型及主题流向。
+- [DolphinScheduler 工作流](docs/dolphinscheduler-workflow.md)：10 个 Shell 节点的依赖关系。
+- [ADS 指标字典](docs/metric-dictionary.md)：报表表的粒度和指标口径。
+- [Hive 表目录](docs/table-catalog.md)：79 张表的分层清单。
+- [验证记录](docs/evidence.md)：截图能证明什么，不能证明什么。
 
-- [运行指南](docs/execution-guide.md)：前置条件、初始化、日跑和补数步骤。
-- [配置指南](docs/configuration.md)：环境变量与 DataX 模板填充方式。
-- [数据血缘](docs/data-lineage.md)：五层模型和主题域流向。
-- [DolphinScheduler 工作流](docs/dolphinscheduler-workflow.md)：节点依赖和 Shell 命令。
-- [ADS 指标字典](docs/metric-dictionary.md)：16 个报表指标口径。
-- [表目录](docs/table-catalog.md)：79 张表的分层清单。
-- [采集设计](docs/ingestion-design.md) 与 [验证记录](docs/evidence.md)：链路边界和运行证据说明。
+## 配置与数据安全
 
-## 边界与安全
+- `conf/project.env` 已被忽略，真实 DataX JSON 不应提交到仓库。
+- 账号、密码、JDBC 地址、NameNode 地址和部署主机名必须使用部署环境的值，不要直接照搬模板示例。
+- `run_daily.sh` 不会启动 Maxwell 或 Flume，只处理已经落盘的数据。
+- DDL 使用外部表。重建表前先确认 HDFS 位置，避免误删已有数据。
 
-- `conf/project.env` 和真实 DataX JSON 已在 Git 中排除，仅提交 `*.example` 模板。
-- MySQL、Hive、DataX、Maxwell、Flume、Kafka 和 DolphinScheduler 地址由部署环境决定，不应直接照搬示例主机名。
-- `run_daily.sh` 假定 Maxwell/Flume 已持续将增量业务数据和用户日志写入 HDFS，不替代常驻采集进程。
-- 外部表 DDL 使用固定 HDFS 位置；重建表前应确认目标路径是否需要保留，避免误删已有数据。
+## 许可证
+
+项目采用 [MIT License](LICENSE)。

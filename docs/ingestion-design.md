@@ -1,62 +1,76 @@
 # 数据采集设计
 
-本文将采集脚本和数仓装载逻辑串联起来，说明全量业务数据、增量业务数据和用户行为日志的处理边界。真实 DataX、Maxwell 和 Flume 配置文件不在仓库中，因此本文只描述代码和截图可追溯的行为，不将未保留的配置写成既成事实。
+本项目把采集和离线加工分开：采集组件负责把数据落到 HDFS，数仓脚本负责装载 ODS 和执行后续 SQL。仓库没有提交 Kafka、Flume、Maxwell 的完整部署配置，因此这里只说明脚本能直接确认的边界。
 
-## 链路划分
+## 1. 三类输入
+
+| 输入 | 进入方式 | HDFS 目录 | ODS 表 |
+| --- | --- | --- | --- |
+| MySQL 全量业务表 | DataX | `${HDFS_ORIGIN_ROOT}/db/<table>_full/<dt>` | `ods_*_full` |
+| MySQL 增量业务表 | Maxwell -> Kafka -> Flume | `${HDFS_ORIGIN_ROOT}/db/<table>_inc/<dt>` | `ods_*_inc` |
+| 用户行为日志 | Flume -> Kafka -> Flume | `${HDFS_ORIGIN_ROOT}/log/topic_log/<dt>` | `ods_log_inc` |
 
 ```mermaid
 flowchart LR
-  mysql["MySQL 业务库"] --> full["DataX 全量同步"] --> hdfs_db["HDFS /origin_data/gmall/db"]
-  mysql --> maxwell["Maxwell 增量采集"] --> kafka["Kafka"] --> flume_db["Flume"] --> hdfs_db
-  app_log["用户行为日志"] --> flume_log["Flume"] --> kafka --> flume_log_hdfs["Flume"] --> hdfs_log["HDFS /origin_data/gmall/log/topic_log"]
-  hdfs_db --> ods_db["ODS 业务表"]
-  hdfs_log --> ods_log["ods_log_inc"]
+  mysql["MySQL"] --> full["DataX 全量"] --> db["HDFS 业务目录"]
+  mysql --> maxwell["Maxwell"] --> kafka["Kafka"] --> db
+  app["行为日志"] --> flume1["Flume"] --> kafka
+  kafka --> flume2["Flume"] --> log["HDFS 日志目录"]
+  db --> ods["ODS 业务表"]
+  log --> odslog["ods_log_inc"]
 ```
 
-`mysql_to_hdfs_full.sh`、`hdfs_to_ods_db.sh` 和 `hdfs_to_ods_log.sh` 是离线工作流中直接使用的脚本。`mysql_to_kafka_inc_init.sh` 与 `mxw.sh` 用于初始化增量采集和管理 Maxwell；Kafka/Flume 的具体配置属于部署环境文件，未提交到仓库。
+## 2. 全量业务表
 
-## 全量业务数据
+入口脚本为 [`bin/mysql_to_hdfs_full.sh`](../bin/mysql_to_hdfs_full.sh)。`all` 会处理 17 张全量表，单表参数可以只导入一张表：
 
-入口脚本：[mysql_to_hdfs_full.sh](../bin/mysql_to_hdfs_full.sh)
+```bash
+bash bin/mysql_to_hdfs_full.sh sku_info 2022-06-09
+```
 
-- 按表调用 DataX 导入任务；使用 `all` 参数时依次导入商品、活动、地区、SKU 等 17 张全量表。
-- DataX 任务通过 `targetdir` 写入按业务日期分区的路径，例如 `/origin_data/gmall/db/sku_info_full/${dt}`。
-- 脚本只引用部署环境中的 `/opt/module/datax/job/import/*.json`，因此 JSON 的字段映射、连接信息和写入模式不应凭空补入仓库。
+脚本执行前会删除并重新创建目标日期目录，且会拒绝删除 `HDFS_ORIGIN_ROOT` 之外的路径。每张表都必须有对应的 DataX 作业：
 
-对应的 ODS 装载脚本：[hdfs_to_ods_db.sh](../bin/hdfs_to_ods_db.sh)
+```text
+${DATAX_IMPORT_DIR}/${GMALL_SOURCE_DB}.sku_info.json
+```
 
-- 针对每张 ODS 表先执行 `hadoop fs -test -e`，只有原始目录存在时才执行 `LOAD DATA INPATH ... OVERWRITE`。
-- `all` 同时覆盖全量表和增量表的 ODS 装载；目录缺失时会被跳过，因此补数或排障时应额外检查源路径和 Hive 分区数量。
+DataX 成功后，`bin/hdfs_to_ods_db.sh` 执行 Hive `LOAD DATA INPATH ... OVERWRITE`。业务原始目录不存在时，该脚本会打印跳过信息并继续处理其他表，所以日跑完成后仍要检查分区行数。
 
-## 增量业务数据
+## 3. 增量业务表
 
-入口脚本：[mysql_to_kafka_inc_init.sh](../bin/mysql_to_kafka_inc_init.sh)
+[`bin/mysql_to_kafka_inc_init.sh`](../bin/mysql_to_kafka_inc_init.sh) 使用 `maxwell-bootstrap` 初始化 13 张增量表：购物车、评论、优惠券、收藏、订单、退款、支付和用户等。它只负责向 Maxwell 发起初始化，不负责 Kafka Topic、Flume Agent 或 HDFS 消费配置。
 
-- 脚本使用 `maxwell-bootstrap` 对 `cart_info`、订单、支付、退款、用户等 13 张增量表执行初始化。
-- [mxw.sh](../bin/mxw.sh) 提供 Maxwell 的 `start`、`stop`、`restart` 管理入口，读取部署环境中的 `config.properties`。
-- 增量消息进入 Kafka、再由 Flume 落盘到 HDFS 的 Topic、消费组和落盘配置未提交到仓库，不能据此宣称全部增量链路已完成端到端验证。
+[`bin/mxw.sh`](../bin/mxw.sh) 提供 Maxwell 的 `start`、`stop`、`restart` 管理命令。常驻采集完成后，离线日跑从以下目录读取增量数据：
 
-## 用户行为日志
+```text
+${HDFS_ORIGIN_ROOT}/db/<table>_inc/<dt>
+```
 
-入口脚本：[hdfs_to_ods_log.sh](../bin/hdfs_to_ods_log.sh)
+增量目录的命名必须与 ODS 表名去掉 `ods_` 后的部分一致，例如 `ods_order_info_inc` 对应 `db/order_info_inc/<dt>`。
 
-- 脚本以日期参数加载 `/origin_data/gmall/log/topic_log/${dt}` 到 `ods_log_inc` 的 `dt=${dt}` 分区。
-- DWD 层的 `dwd_traffic_page_view_inc` 等流量明细表以 `ods_log_inc` 为上游，用于后续渠道、页面路径和用户行为漏斗指标。
-- 该脚本在执行 Hive `LOAD DATA` 前不检查 HDFS 日志目录；若路径不存在，Hive 会失败。因此调度前应先确认对应日期的日志已落盘。
+## 4. 行为日志
 
-## 运行前检查
+[`bin/hdfs_to_ods_log.sh`](../bin/hdfs_to_ods_log.sh) 将 JSON 日志装载到 `ods_log_inc`：
 
-| 检查项 | 建议方式 | 目的 |
-| --- | --- | --- |
-| Hive 库名 | 所有 DDL 与分层脚本统一使用 `gmall` | 避免 ODS 写入其他库，导致 DWD 查询不到表。 |
-| 业务日期 | 为所有节点传入同一个 `dt` | 确保原始目录、ODS 分区和下游统计日期一致。 |
-| HDFS 原始路径 | 检查 `/origin_data/gmall/db` 和 `/origin_data/gmall/log/topic_log/${dt}` | 避免 ODS 装载跳过数据或日志任务因路径缺失失败。 |
-| DataX 结果 | 核对读写记录数和错误记录数 | 确认源端到 HDFS、HDFS 到 MySQL 的数据量可追踪。 |
-| Hive/报表结果 | 检查核心表分区和 MySQL 报表查询 | 验证数据已能被下游读取。 |
+```bash
+bash bin/hdfs_to_ods_log.sh 2022-06-09
+```
 
-## 相关证据
+脚本使用 `LOAD DATA INPATH` 写入 `dt=2022-06-09` 分区。它不会在 Hive 调用前检查目录是否存在，路径缺失时由 Hive 返回错误。因此日志采集完成是运行 DWD 流量 SQL 的前置条件。
 
-- [HDFS 原始业务数据目录](images/03-hdfs-origin-data.png)
-- [`ads_order_by_province` DataX 导出成功记录](images/05-datax-export-success.png)
-- [`ads_order_by_province` MySQL 报表查询结果](images/06-mysql-report-verification.png)
-- [完整证据边界说明](evidence.md)
+## 5. 采集与加工的边界
+
+- 采集组件负责连接 MySQL、Kafka 和 HDFS；本仓库只保留 Maxwell 管理入口和离线装载入口。
+- `run_daily.sh` 不会启动或停止常驻进程，也不会补造缺失的增量消息。
+- DataX 导入模板只展示作业结构，字段列、连接地址和凭据需要按真实业务表补全。
+- 采集链路的完成情况应以 HDFS 目录、Hive 分区和 DataX/Flume 日志为准，不能只以脚本启动成功判断。
+
+## 6. 运行前检查
+
+```bash
+hadoop fs -ls ${HDFS_ORIGIN_ROOT}/db/sku_info_full/2022-06-09
+hadoop fs -ls ${HDFS_ORIGIN_ROOT}/db/order_info_inc/2022-06-09
+hadoop fs -ls ${HDFS_ORIGIN_ROOT}/log/topic_log/2022-06-09
+```
+
+确认输入目录后，再执行 ODS 装载和分层加工。需要回溯时，优先补齐缺失日期的 HDFS 数据，再重新执行对应日期的 ODS、DWD、DWS 和 ADS。

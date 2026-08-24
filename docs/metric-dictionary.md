@@ -1,26 +1,42 @@
 # ADS 指标字典
 
-ADS 层提供以下报表指标。`dt` 表示统计截止日期；`recent_days` 为 1、7 或 30 时分别表示最近 1、7 或 30 日。最终字段和加工逻辑以 `sql/ads/daily/` 中对应 SQL 为准。
+ADS 表面向报表和分析使用。`dt` 是统计日期，`recent_days` 表示统计窗口；不同表支持的窗口不同，以对应 DDL 和 SQL 为准。
 
-| ADS 表 | 统计粒度 | 上游主题 | 主要口径/用途 |
+| 表 | 粒度 | 主要字段或指标 | 统计窗口 |
 | --- | --- | --- | --- |
-| `ads_traffic_stats_by_channel` | `dt`、窗口、渠道 | 会话页面浏览 | 统计 UV、会话数、平均停留时长、平均浏览页数和跳出率，衡量渠道流量质量。 |
-| `ads_page_path` | `dt`、起始页、目标页 | 页面浏览明细 | 统计页面跳转次数，用于分析常见访问路径。 |
-| `ads_user_change` | `dt` | 用户登录至今汇总 | 输出流失用户数与回流用户数。 |
-| `ads_user_retention` | `dt`、新增日期、留存天数 | 用户登录至今汇总 | 对新增用户分批计算留存人数、用户数和留存率。 |
-| `ads_user_stats` | `dt`、窗口 | 用户注册和登录主题 | 统计新增用户数与活跃用户数。 |
-| `ads_user_action` | `dt` | 流量、加购、下单、支付主题 | 输出首页浏览、商品详情浏览、加购、下单、支付人数，构成行为漏斗。 |
-| `ads_new_order_user_stats` | `dt`、窗口 | 用户订单至今汇总 | 统计窗口内首次下单用户数。 |
-| `ads_order_continuously_user_count` | `dt`、7 日窗口 | 用户订单 1 日汇总 | 统计近 7 日内连续 3 日下单用户数。 |
-| `ads_repeat_purchase_by_tm` | `dt`、30 日窗口、品牌 | 用户商品订单 N 日汇总 | 按品牌计算复购率。 |
-| `ads_order_stats_by_tm` | `dt`、窗口、品牌 | 用户商品订单 1 日/N 日汇总 | 统计品牌下单次数和下单用户数。 |
-| `ads_order_stats_by_cate` | `dt`、窗口、三级品类 | 用户商品订单 1 日/N 日汇总 | 统计各级品类的下单次数和下单用户数。 |
-| `ads_sku_cart_num_top3_by_cate` | `dt`、三级品类、SKU | 购物车全量与商品维度 | 计算各品类购物车商品数量 Top 3。 |
-| `ads_sku_favor_count_top3_by_tm` | `dt`、品牌、SKU | 商品收藏 1 日与商品维度 | 计算各品牌商品收藏次数 Top 3。 |
-| `ads_order_to_pay_interval_avg` | `dt` | 交易流程累计表 | 统计下单至支付的平均间隔秒数。 |
-| `ads_order_by_province` | `dt`、窗口、省份 | 省份订单 1 日/N 日汇总 | 统计省份订单数与订单金额。 |
-| `ads_coupon_stats` | `dt`、优惠券 | 用户优惠券使用 1 日汇总 | 统计优惠券使用次数和使用人数。 |
+| `ads_traffic_stats_by_channel` | 日期、渠道 | UV、会话数、平均停留秒数、平均浏览页数、跳出率 | 1/7/30 日 |
+| `ads_page_path` | 日期、起始页、目标页 | 页面跳转次数 | 单日 |
+| `ads_user_change` | 日期 | 流失用户数、回流用户数 | 单日 |
+| `ads_user_retention` | 日期、新增日期、留存天数 | 留存人数、新增人数、留存率 | 由新增日期和统计日期决定 |
+| `ads_user_stats` | 日期、窗口 | 新增用户数、活跃用户数 | 1/7/30 日 |
+| `ads_user_action` | 日期 | 首页、商品详情、加购、下单、支付人数 | 单日 |
+| `ads_new_order_user_stats` | 日期、窗口 | 窗口内新增下单用户数 | 1/7/30 日 |
+| `ads_order_continuously_user_count` | 日期、窗口 | 近 7 日内连续 3 日下单用户数 | 7 日 |
+| `ads_repeat_purchase_by_tm` | 日期、品牌、窗口 | 品牌复购率 | 30 日 |
+| `ads_order_stats_by_tm` | 日期、品牌、窗口 | 下单数、下单人数 | 1/7/30 日 |
+| `ads_order_stats_by_cate` | 日期、三级品类、窗口 | 下单数、下单人数 | 1/7/30 日 |
+| `ads_sku_cart_num_top3_by_cate` | 日期、品类、SKU | 购物车商品数量及品类内排名 | 当前购物车快照 |
+| `ads_sku_favor_count_top3_by_tm` | 日期、品牌、SKU | 收藏次数及品牌内排名 | 单日收藏 |
+| `ads_order_to_pay_interval_avg` | 日期 | 下单到支付平均间隔，单位秒 | 累计交易流程 |
+| `ads_order_by_province` | 日期、省份、窗口 | 订单数、订单金额 | 1/7/30 日 |
+| `ads_coupon_stats` | 日期、优惠券 | 使用次数、使用人数 | 单日 |
 
-## 口径变更要求
+## 口径说明
 
-变更任一 ADS 指标时，应同步修改对应 DML、ADS DDL、DataX 列映射、本指标字典和相关质量检查或对账 SQL，避免同名指标口径不一致。
+- 订单数、下单人数和订单金额分别由字段 `order_count`、`order_user_count`、`order_total_amount` 表示，不要混用。
+- `ads_order_continuously_user_count` 的“连续”由近 7 日订单明细计算，目标是连续 3 日下单人数。
+- `ads_repeat_purchase_by_tm` 按品牌统计 30 日内复购率，具体分子、分母见 [`sql/ads/daily/ads_repeat_purchase_by_tm.sql`](../sql/ads/daily/ads_repeat_purchase_by_tm.sql)。
+- 流量表的停留时长在 ADS 中转换为秒；跳出率按会话只有一个页面计算。
+- `ads_user_retention` 的留存率由留存人数除以对应新增用户数得到，新增日期和留存天数同时构成结果粒度。
+
+## 变更要求
+
+修改指标时，至少同步检查以下内容：
+
+1. ADS DDL 的字段、类型和注释；
+2. `sql/ads/daily/` 中的加工 SQL；
+3. 上游 DWS 或 DWD 的字段和口径；
+4. DataX 导出作业的列映射；
+5. 本文档及 `sql/checks/` 中的校验。
+
+以 SQL 实际实现为最终口径，本文用于快速查找，不替代字段定义。

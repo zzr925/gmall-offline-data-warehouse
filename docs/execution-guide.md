@@ -1,63 +1,121 @@
 # 运行指南
 
-本文档说明项目的前置条件、初始化、日常处理和补数流程，适用于具备相应大数据组件的部署环境，不作为生产环境的一键部署手册。
+本文只说明本项目脚本的运行顺序和输入要求，不负责安装 Hadoop、Hive、DataX、Maxwell、Flume 或 Kafka。
 
-## 1. 前置条件
+## 1. 运行前准备
 
-推荐组件组合为：JDK 8、Hadoop 3.3.x、Hive 3.1.x、MySQL 8.0.x、Kafka 3.3.x、Flume 1.10.x、Maxwell 1.29.x、DataX 和 DolphinScheduler 2.0.5。实际版本应以集群兼容性为准。
+建议使用 Linux 环境，并确保执行账号能够访问以下组件：
 
-处理某个 `dt` 前应确认：
+- Hadoop HDFS；
+- Hive CLI；
+- DataX 及其 Python 运行环境；
+- MySQL 业务库和报表库；
+- 需要增量采集时，还要准备 Maxwell、Kafka 和 Flume。
 
-1. `conf/project.env` 已从模板创建，并配置了本机的命令、HDFS 根路径和 DataX 作业目录。
-2. MySQL 全量表可由 DataX 作业读取；对应的 DataX JSON 必须存在于 `DATAX_IMPORT_DIR`。
-3. Maxwell 与 Flume 已将增量业务数据写入 `${HDFS_ORIGIN_ROOT}/db/*_inc/${dt}`。
-4. 行为日志已写入 `${HDFS_ORIGIN_ROOT}/log/topic_log/${dt}`。
-5. ADS 导出前，16 个报表 DataX JSON 已存在于 `DATAX_EXPORT_DIR`。
+版本以实际集群兼容性为准。项目脚本默认使用 `hive`、`hadoop`、`python` 命令，也可以在 `conf/project.env` 中改成绝对路径。
 
-## 2. 首次部署
+在处理某个日期前，先确认：
+
+1. `conf/project.env` 已从模板复制，并填写了 HDFS、DataX 和库名配置。
+2. 全量表对应的 DataX 作业已放到 `DATAX_IMPORT_DIR`。
+3. 增量业务目录已经落盘：`${HDFS_ORIGIN_ROOT}/db/<table>_inc/<dt>`。
+4. 行为日志目录已经落盘：`${HDFS_ORIGIN_ROOT}/log/topic_log/<dt>`。
+5. ADS 导出作业已经放到 `DATAX_EXPORT_DIR`。
+
+其中第 3、4 项由常驻采集链路完成，日批脚本不会启动或检查 Maxwell、Kafka、Flume 进程。
+
+## 2. 配置和建表
 
 ```bash
 cp conf/project.env.example conf/project.env
+# 编辑 conf/project.env
 bash bin/bootstrap_schema.sh
 ```
 
-`bootstrap_schema.sh` 会按 `conf/project.env` 中设置的库名执行 ODS、DIM、DWD、DWS、ADS DDL。所有 DDL 都是外部表，建表操作不会自动删除现有 HDFS 目录。
+`bootstrap_schema.sh` 依次执行 `sql/00_database.sql` 以及五层 DDL。DDL 使用外部表，表数据位于 DDL 中声明的 HDFS 路径。脚本包含 `DROP TABLE IF EXISTS`，重建前要确认不会影响需要保留的数据目录。
 
-## 3. 初始化
+## 3. 首次初始化
 
-首次装载需要选定一个已准备好完整数据的业务日期：
+选一个全量数据、增量数据和日志都已准备好的业务日期：
 
 ```bash
 bash bin/run_initial_load.sh 2022-06-08
 ```
 
-该入口依次执行建表、全量 DataX 导入、ODS 装载、日志装载、DIM/DWD 初始化、DWS 汇总、ADS 加工、DataX 导出和质量检查。若增量数据或日志目录尚未准备好，应先完成常驻采集配置，再运行该命令。
+脚本顺序如下：
 
-## 4. 日常任务
+1. 建库建表；
+2. 用 DataX 将 17 张全量业务表写入 HDFS；
+3. 将业务原始目录装载到 ODS；
+4. 将行为日志装载到 `ods_log_inc`；
+5. 执行 DIM、DWD 初始化 SQL；
+6. 执行 DWS 1 日、历史至今、N 日汇总；
+7. 执行 ADS SQL；
+8. 用 DataX 导出 ADS 到 MySQL 报表库；
+9. 执行 `sql/checks` 下的检查 SQL。
+
+任一步骤返回非零退出码，脚本都会停止。修复输入或配置后，从失败阶段重新执行即可；分区 SQL 使用 `insert overwrite`，重复执行前应确认这符合补数预期。
+
+## 4. 日常处理
 
 ```bash
 bash bin/run_daily.sh 2022-06-09
 ```
 
-日常处理顺序为：全量维表导入 -> ODS 业务/日志装载 -> DIM -> DWD -> DWS 1 日 -> DWS 至今/N 日 -> ADS -> MySQL 导出 -> 质量检查。核心数据脚本启用 `set -euo pipefail`，DataX 或 Hive 任一步骤失败都会使任务失败。
+不传日期时，脚本通过系统 `date` 命令处理前一天。日常顺序为：
 
-若需要先处理多个日期、最后统一导出 MySQL：
+```text
+全量维表导入
+  -> ODS 业务装载、日志装载
+  -> DIM
+  -> DWD
+  -> DWS 1 日
+  -> DWS 历史至今、N 日
+  -> ADS
+  -> MySQL 导出
+  -> 质量检查
+```
+
+`run_daily.sh` 每天都会刷新全量维表；增量业务数据和日志由前置采集链路提供。
+
+## 5. 补数
 
 ```bash
 bash bin/run_backfill.sh 2022-06-01 2022-06-07
 ```
 
-## 5. 单任务与排障
+日期范围包含开始日和结束日。补数脚本逐日执行 `run_daily.sh`，但通过 `GMALL_SKIP_EXPORT=1` 暂不导出 MySQL；所有日期处理完成后，再统一导出 ADS 并对结束日期执行质量检查。
+
+补数前应确认每一天的原始业务目录和日志目录都存在。缺失的全量或增量业务目录会在 ODS 业务装载阶段被跳过，日志目录缺失则会使 Hive 装载失败。
+
+## 6. 单阶段运行
 
 ```bash
-# 单独跑一张 DWD 表
+# 执行单张 DWD 表
 bash bin/ods_to_dwd.sh dwd_trade_order_detail_inc 2022-06-09
 
-# 全量跑 ADS SQL，但不导出报表库
-GMALL_SKIP_EXPORT=1 bash bin/run_daily.sh 2022-06-09
+# 执行全部 DWS 1 日 SQL
+bash bin/dwd_to_dws_1d.sh all 2022-06-09
 
-# 只执行质量检查
+# 执行单张 ADS 表
+bash bin/dws_to_ads.sh ads_order_by_province 2022-06-09
+
+# 只执行检查 SQL
 bash bin/verify.sh 2022-06-09
 ```
 
-排障顺序：先查看任务退出码，再检查输入 HDFS 目录和 Hive 分区，最后核对 DataX 读写记录数。`verify.sh` 仅输出检查结果，不会擅自修改或删除数据。
+各封装脚本的第一个参数是任务名，传入 `all` 时按文件名排序执行该目录下的全部 SQL。`run_sql.sh` 也可以直接使用：
+
+```bash
+bash bin/run_sql.sh dws daily_1d dws_trade_user_order_1d 2022-06-09
+```
+
+## 7. 排障顺序
+
+1. 查看失败脚本最后一条 `[Stage]` 或 `[Hive]` 日志，并记录退出码。
+2. 检查输入 HDFS 目录、目标 Hive 分区和当前 `dt` 是否一致。
+3. 检查 DataX 作业文件名是否符合 `project.env` 中的目录和命名约定。
+4. 单独重跑失败表，再执行下游层和 `verify.sh`。
+5. 导出异常时，核对 ADS HDFS 目录是否存在空文件，以及 DataX 的读写记录数。
+
+质量检查 SQL 只查询并输出结果，不自动修复数据。检查结果为 0 还是非 0，需要结合业务日期和上游数据情况判断。

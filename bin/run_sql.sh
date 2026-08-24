@@ -6,7 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 
 usage() {
-  echo "Usage: $0 <dim|dwd|dws|ads> <daily|init> <task|all> [YYYY-MM-DD]" >&2
+  echo "Usage: $0 <dim|dwd|dws|ads> <mode> <task|all> [YYYY-MM-DD]" >&2
+  echo "Modes: dim/dwd=daily|init; dws=daily_1d|daily_nd|daily_td|init_td; ads=daily" >&2
   exit 64
 }
 

@@ -1,26 +1,32 @@
 # 验证记录
 
-本目录中的截图用于说明项目的部署、数据落盘和结果验证情况。截图反映的是测试环境在运行时的状态，不替代可复现的任务日志或数据质量校验。
+`docs/images/` 中的截图来自测试环境，用来展示组件、目录和报表链路的部分状态。截图不是自动化测试结果，也不替代重新运行时的退出码、Hive 分区和质量检查。
 
-| 文件 | 可验证内容 | 关联代码或文档 | 说明 |
-| --- | --- | --- | --- |
-| [01-cluster-components.png](images/01-cluster-components.png) | Hadoop、Hive、Kafka、DolphinScheduler 等组件进程状态 | `bin/` | 说明项目依赖组件已在测试集群中部署。 |
-| [02-dolphinscheduler-services.png](images/02-dolphinscheduler-services.png) | DolphinScheduler 服务进程状态 | [工作流说明](dolphinscheduler-workflow.md) | 说明调度服务已启动。 |
-| [03-hdfs-origin-data.png](images/03-hdfs-origin-data.png) | HDFS 中的业务原始数据目录 | `bin/mysql_to_hdfs_full.sh`、`bin/hdfs_to_ods_db.sh` | 作为 MySQL 业务数据进入 ODS 前的落盘证据。 |
-| [04-hdfs-ads-outputs.png](images/04-hdfs-ads-outputs.png) | HDFS 中的 ADS 表目录结构 | `bin/dws_to_ads.sh` | 父目录页面中的目录大小为 `0 B`，因此该图只证明目录结构已创建，不单独证明文件内有数据。 |
-| [05-datax-export-success.png](images/05-datax-export-success.png) | `ads_order_by_province` 的 DataX 导出任务成功记录 | `bin/hdfs_to_mysql.sh` | 日志显示从 HDFS 读取 102 条记录、0 条错误，且任务完成成功。 |
-| [06-mysql-report-verification.png](images/06-mysql-report-verification.png) | `ads_order_by_province` 的 MySQL 报表表查询结果 | `bin/hdfs_to_mysql.sh` | `gmall_report` 中存在该表，截图展示了 `2022-06-08` 的 10 条查询结果。 |
-| [07-dolphinscheduler-workflow.png](images/07-dolphinscheduler-workflow.png) | 10 个 Shell 节点及 DAG 依赖 | [工作流说明](dolphinscheduler-workflow.md) | 展示任务编排定义，不等同于某次全链路全绿运行。 |
+## 截图清单
 
-## 复核方式
+| 文件 | 能说明什么 | 不能说明什么 |
+| --- | --- | --- |
+| [01-cluster-components.png](images/01-cluster-components.png) | Hadoop、Hive、Kafka、DolphinScheduler 等组件在测试环境中出现过运行进程 | 不能说明当前环境仍在运行，也不能证明所有服务配置正确 |
+| [02-dolphinscheduler-services.png](images/02-dolphinscheduler-services.png) | DolphinScheduler 服务进程状态 | 不能替代工作流实例的成功记录 |
+| [03-hdfs-origin-data.png](images/03-hdfs-origin-data.png) | HDFS 中存在业务原始数据目录 | 不能证明每个业务表、每个日期的数据都完整 |
+| [04-hdfs-ads-outputs.png](images/04-hdfs-ads-outputs.png) | ADS 目录结构已创建 | 截图中的父目录显示 `0 B`，不能单独证明目录中有有效数据 |
+| [05-datax-export-success.png](images/05-datax-export-success.png) | `ads_order_by_province` 的一次 DataX 导出记录显示读取 102 条、错误 0 条并成功结束 | 只覆盖该表的一次导出，不代表 16 张 ADS 表都成功 |
+| [06-mysql-report-verification.png](images/06-mysql-report-verification.png) | `gmall_report.ads_order_by_province` 可以查询到 `2022-06-08` 的结果 | 不代表其他日期或其他报表表均已写入 |
+| [07-dolphinscheduler-workflow.png](images/07-dolphinscheduler-workflow.png) | 工作流包含 10 个 Shell 节点及其依赖 | 只展示编排定义，不代表某次全链路运行成功 |
 
-1. 阅读[工作流说明](dolphinscheduler-workflow.md)，确认节点顺序与脚本一致。
-2. 查看 HDFS 原始数据和 ADS 目录截图，确认输入路径与 ADS 目录结构存在。
-3. 查看 DataX 与 MySQL 截图，确认 `ads_order_by_province` 的报表导出链路有关键结果证据。
-4. 重新复现时，按 README 的建表和运行顺序在具备相应组件的环境中执行，并以任务退出码、Hive 分区和 MySQL 查询结果作为最终判定依据。
+## 复核步骤
 
-## 不纳入仓库的材料
+重新部署时，按以下顺序确认：
 
-- 原始数据和包含个人信息的 Kafka 消息或运行日志。
-- MySQL、Hive、DataX、DolphinScheduler 的账号密码及连接凭据。
-- DataX 运行时 JSON：其中通常包含环境地址和数据库连接信息，当前保留在部署环境中。
+1. 运行 `bash bin/bootstrap_schema.sh`，确认 Hive 库和外部表创建成功。
+2. 检查目标日期的 HDFS 原始目录及 ODS 分区。
+3. 执行对应分层脚本，记录每个阶段的退出码。
+4. 运行 `bash bin/verify.sh <dt>`，查看行数、DWD 完整性和 ADS 对账结果。
+5. 导出报表后，在 MySQL 中查询目标 ADS 表，并核对 DataX 读写记录数。
+
+## 不提交的材料
+
+- 原始业务数据、Kafka 消息和包含个人信息的运行日志；
+- MySQL、Hive、DataX、Maxwell、Flume、Kafka、DolphinScheduler 的账号和密码；
+- 含真实地址和凭据的 DataX JSON；
+- 只能在特定测试集群中使用的临时路径和截图之外的运行文件。
